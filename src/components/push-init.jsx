@@ -59,14 +59,17 @@ export function PushInit() {
       );
 
       // Android 8+ needs a channel for notifications to show with sound/heads-up.
+      // Separate channels let users mute promotions without losing order updates.
       if (Capacitor.getPlatform() === "android") {
-        await PushNotifications.createChannel({
-          id: "orders",
-          name: "Orders",
-          description: "Order and dispense updates",
-          importance: 4,
-          visibility: 1,
-        }).catch((err) => console.warn("[Push] createChannel failed:", err));
+        const channels = [
+          { id: "orders", name: "Orders", description: "Order and dispense updates" },
+          { id: "promotions", name: "Offers & announcements", description: "Discounts and news from Dispo" },
+        ];
+        for (const channel of channels) {
+          await PushNotifications.createChannel({ ...channel, importance: 4, visibility: 1 }).catch((err) =>
+            console.warn("[Push] createChannel failed:", err)
+          );
+        }
       }
 
       let permStatus = await PushNotifications.checkPermissions();
