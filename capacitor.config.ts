@@ -34,6 +34,11 @@ const config: CapacitorConfig = {
       androidSpinnerStyle: 'large',
       spinnerColor: '#FF5D00',
     },
+    // Without this, Android/iOS swallow notifications that arrive while the
+    // app is open (only the JS event fires) — show them like any other.
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
     // Only Google is wired up (see src/lib/google-native-auth.js) — the
     // other providers would otherwise bundle their SDKs for nothing.
     SocialLogin: {

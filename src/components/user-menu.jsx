@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { Person, ArrowRightFromLine } from "@gravity-ui/icons";
 import { authClient } from "@/lib/auth-client";
+import { unregisterPushToken } from "@/lib/push";
 
 /**
  * Shared account menu — used in the shop navbar (icon-only trigger) and in
@@ -29,6 +30,7 @@ export function UserMenu({ variant = "navbar" }) {
   const { user } = session;
 
   const handleSignOut = async () => {
+    await unregisterPushToken();
     await authClient.signOut();
     window.location.href = "/login";
   };
