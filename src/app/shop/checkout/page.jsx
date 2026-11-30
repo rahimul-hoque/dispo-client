@@ -10,6 +10,8 @@ import { useDeviceAvailability } from "@/lib/use-device-availability";
 import { DeviceUnavailableBanner, unavailableLabel } from "@/components/device-unavailable-banner";
 import { CircleCheck, Hourglass, TriangleExclamation, CreditCard, ShieldCheck } from "@gravity-ui/icons";
 
+const PAYSTATION_MIN_AMOUNT = 10;
+
 const STATUS_CONFIG = {
   payment_pending: { icon: Hourglass, label: "Waiting for payment…", color: "text-warning", spin: true },
   pending: { icon: Hourglass, label: "Waiting for the machine…", color: "text-on-surface-variant", spin: true },
@@ -74,7 +76,7 @@ function OrderStatusTracker({ orderId, deviceId: propDeviceId, onDispenseComplet
       {order?.payment?.status && (
         <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-surface-container-high px-3 py-1 font-label-sm text-label-sm text-on-surface-variant">
           Payment: <strong className="uppercase text-primary">{order.payment.status}</strong>
-          {order.payment.card_type && ` via ${order.payment.card_type}`}
+          {(order.payment.method || order.payment.card_type) && ` via ${order.payment.method || order.payment.card_type}`}
         </span>
       )}
 
@@ -135,7 +137,7 @@ function CheckoutContent() {
 
   const { items, total, deviceId, clearCart } = useCart();
   const [isPlacing, setIsPlacing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState("sslcommerz"); // 'sslcommerz' or 'test'
+  const [paymentMethod, setPaymentMethod] = useState("paystation"); // 'paystation' or 'test'
   const [confirmedOrder, setConfirmedOrder] = useState(null);
 
   // If payment failed or was cancelled, stay on the checkout screen with the cart preserved!
@@ -160,6 +162,10 @@ function CheckoutContent() {
       toast.warning("Payment Cancelled", {
         description: "You cancelled the payment. Your items are still in your cart.",
       });
+    } else if (paymentParam === "pending") {
+      toast("Confirming your payment…", {
+        description: "This usually takes a few seconds. Please don't pay again.",
+      });
     } else if (paymentParam === "success") {
       toast.success("Payment Received!", {
         description: "Your order is being sent to the machine.",
@@ -168,8 +174,10 @@ function CheckoutContent() {
     }
   }, [paymentParam]);
 
+  const belowMinimum = paymentMethod === "paystation" && total < PAYSTATION_MIN_AMOUNT;
+
   const placeOrder = async () => {
-    if (!available) return;
+    if (!available || belowMinimum) return;
     setIsPlacing(true);
     try {
       const res = await fetch("/api/proxy/orders", {
@@ -188,7 +196,7 @@ function CheckoutContent() {
       }
 
       if (result.paymentUrl) {
-        // Redirect to SSLCOMMERZ gateway (bKash / Nagad / Cards)
+        // Redirect to the PayStation payment page (bKash / Nagad / Cards)
         // We deliberately keep the cart intact until dispensing actually succeeds!
         window.location.href = result.paymentUrl;
         return;
@@ -255,11 +263,11 @@ function CheckoutContent() {
         </label>
         
         <div className="flex flex-col gap-3">
-          {/* SSLCOMMERZ (bKash, Nagad, Cards) */}
+          {/* PayStation (bKash, Nagad, Cards) */}
           <div
-            onClick={() => setPaymentMethod("sslcommerz")}
+            onClick={() => setPaymentMethod("paystation")}
             className={`flex items-start gap-3 rounded-2xl border p-4 cursor-pointer transition-all ${
-              paymentMethod === "sslcommerz"
+              paymentMethod === "paystation"
                 ? "border-primary bg-primary/5 shadow-sm"
                 : "border-surface-container-high bg-surface-container-lowest"
             }`}
@@ -267,22 +275,27 @@ function CheckoutContent() {
             <input
               type="radio"
               name="payment"
-              checked={paymentMethod === "sslcommerz"}
-              onChange={() => setPaymentMethod("sslcommerz")}
+              checked={paymentMethod === "paystation"}
+              onChange={() => setPaymentMethod("paystation")}
               className="mt-1 h-4 w-4 text-primary cursor-pointer"
             />
             <div className="flex-1">
               <div className="flex items-center justify-between">
                 <span className="font-body-md font-semibold text-on-surface">
-                  Online Payment (Sandbox)
+                  Online Payment
                 </span>
                 <span className="flex items-center gap-1 font-label-sm text-label-sm text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
                   <ShieldCheck className="h-3.5 w-3.5" /> SSL Secured
                 </span>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                Pay with <strong>bKash</strong>, <strong>Nagad</strong>, <strong>Rocket</strong>, or <strong>Cards</strong> via SSLCOMMERZ test gateway.
+                Pay with <strong>bKash</strong>, <strong>Nagad</strong>, <strong>Rocket</strong>, or <strong>Cards</strong> via PayStation.
               </p>
+              {total < PAYSTATION_MIN_AMOUNT && (
+                <p className="font-body-sm text-body-sm text-error mt-1">
+                  Minimum ৳{PAYSTATION_MIN_AMOUNT} for online payment. Add more items to continue.
+                </p>
+              )}
             </div>
           </div>
 
@@ -320,7 +333,7 @@ function CheckoutContent() {
 
       <button
         onClick={placeOrder}
-        disabled={isPlacing || !available}
+        disabled={isPlacing || !available || belowMinimum}
         className="flex w-full items-center justify-center gap-2 rounded-full bg-primary-container px-5 py-3.5 font-label-lg text-label-lg text-on-primary disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer hover:opacity-90 transition-opacity shadow-md"
       >
         {isPlacing ? (
@@ -333,7 +346,7 @@ function CheckoutContent() {
             <CreditCard className="h-5 w-5" />
             <span>
               {available
-                ? paymentMethod === "sslcommerz"
+                ? paymentMethod === "paystation"
                   ? `Pay ৳${total} & Dispense`
                   : `Test Dispense (৳${total})`
                 : unavailableLabel(unavailableCode)}
