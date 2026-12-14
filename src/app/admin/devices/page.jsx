@@ -1,5 +1,6 @@
 "use client";
 
+import { machineCode } from "@/lib/machine-code";
 import { DeviceDeleteWarning } from "@/components/device-delete-warning";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSWRList } from "@/lib/use-swr-list";
@@ -489,7 +490,7 @@ export default function AdminDevicesPage() {
                         {device.name}
                       </h3>
                       <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-                        Owned by {ownerNameById[device.ownerId] || "Unknown"}
+                        {machineCode(device)} · Owned by {ownerNameById[device.ownerId] || "Unknown"}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
                         <span

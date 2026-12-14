@@ -1,5 +1,6 @@
 "use client";
 
+import { machineCode } from "@/lib/machine-code";
 import { DeviceDeleteWarning } from "@/components/device-delete-warning";
 import { useState } from "react";
 import { useSWRList } from "@/lib/use-swr-list";
@@ -196,9 +197,14 @@ export default function DevicesPage() {
                 className="flex flex-col items-center rounded-[1.5rem] bg-surface-container-low p-5 shadow-[8px_8px_20px_rgba(184,196,214,0.55),-8px_-8px_20px_rgba(255,255,255,0.9)]"
               >
                 <div className="mb-3 flex w-full items-center justify-between">
-                  <h3 className="font-headline-sm text-headline-sm text-on-surface truncate">
-                    {device.name}
-                  </h3>
+                  <div className="min-w-0">
+                    <h3 className="font-headline-sm text-headline-sm text-on-surface truncate">
+                      {device.name}
+                    </h3>
+                    <p className="font-label-sm text-label-sm text-on-surface-variant tracking-wide">
+                      {machineCode(device)}
+                    </p>
+                  </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
