@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
+import { authClient } from "@/lib/auth-client";
 import { useCart } from "@/lib/cart-context";
 import { toast, Spinner } from "@heroui/react";
 import { useDeviceAvailability } from "@/lib/use-device-availability";
@@ -139,9 +140,13 @@ function CheckoutContent() {
   const [isPlacing, setIsPlacing] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("paystation"); // 'paystation' or 'test'
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  // Free test dispensing is for machine owners and admins testing hardware.
+  // The server enforces this too (owners only on their own machines).
+  const { data: session } = authClient.useSession();
+  const canTestCheckout = ["owner", "admin"].includes(session?.user?.role);
 
   // If payment failed or was cancelled, stay on the checkout screen with the cart preserved!
-  const isPaymentFailure = paymentParam === "failed" || paymentParam === "cancelled";
+  const isPaymentFailure = paymentParam === "failed" || paymentParam === "cancelled" || paymentParam === "refund";
   const activeOrderId = !isPaymentFailure && (orderIdParam || confirmedOrder?._id);
 
   const { available, code: unavailableCode, message: unavailableMessage } = useDeviceAvailability(
@@ -154,7 +159,18 @@ function CheckoutContent() {
     if (!paymentParam || handledPaymentRef.current) return;
     handledPaymentRef.current = true;
 
-    if (paymentParam === "failed") {
+    // The customer left PayStation without paying: cancel that order now so
+    // its items go back on sale (the server double-checks with PayStation
+    // first, so a payment that did go through is never cancelled).
+    if ((paymentParam === "failed" || paymentParam === "cancelled") && orderIdParam) {
+      fetch(`/api/proxy/orders/${orderIdParam}/cancel-payment`, { method: "POST" }).catch(() => {});
+    }
+
+    if (paymentParam === "refund") {
+      toast.danger("Payment arrived too late", {
+        description: "This order had already expired, so nothing will be dispensed. Your payment will be refunded.",
+      });
+    } else if (paymentParam === "failed") {
       toast.danger("Payment Failed", {
         description: "Your transaction was not completed. Your items are still in your cart.",
       });
@@ -172,7 +188,7 @@ function CheckoutContent() {
       });
       // Cart will be cleared automatically once dispense is verified complete!
     }
-  }, [paymentParam]);
+  }, [paymentParam, orderIdParam]);
 
   const belowMinimum = paymentMethod === "paystation" && total < PAYSTATION_MIN_AMOUNT;
 
@@ -299,7 +315,8 @@ function CheckoutContent() {
             </div>
           </div>
 
-          {/* Test Checkout Option */}
+          {/* Test Checkout Option (owners/admins only) */}
+          {canTestCheckout && (
           <div
             onClick={() => setPaymentMethod("test")}
             className={`flex items-start gap-3 rounded-2xl border p-4 cursor-pointer transition-all ${
@@ -324,6 +341,7 @@ function CheckoutContent() {
               </p>
             </div>
           </div>
+          )}
         </div>
       </div>
 

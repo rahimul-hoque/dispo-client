@@ -19,8 +19,12 @@ export default function ProfilePage() {
   }
 
   const user = session?.user;
-  // Failed orders were never dispensed (stock refunded), so they don't count.
-  const totalSpent = orders.reduce((sum, o) => (o.status === "failed" ? sum : sum + (o.total || 0)), 0);
+  // Only money actually paid for orders that weren't failed: unpaid
+  // (payment_pending), failed and free test orders don't count.
+  const totalSpent = orders.reduce(
+    (sum, o) => (o.payment?.status === "PAID" && o.status !== "failed" ? sum + (o.total || 0) : sum),
+    0
+  );
 
   return (
     <main className="mx-auto max-w-lg px-6 py-10">

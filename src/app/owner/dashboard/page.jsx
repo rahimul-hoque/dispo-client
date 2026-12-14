@@ -123,6 +123,14 @@ export default function OwnerDashboardPage() {
           <StatCard icon={ChartLine} label="Revenue" value={`৳${totalRevenue}`} loading={loading} />
         </div>
 
+        {stats?.refundDue > 0 && (
+          <div className="mb-8 rounded-2xl border border-error/30 bg-error/5 p-4 font-body-md text-body-md text-on-surface">
+            <strong className="text-error">৳{stats.refundDue} to refund</strong> to {stats.refundDueCount}{" "}
+            {stats.refundDueCount === 1 ? "customer" : "customers"}: they paid, but the machine didn&apos;t hand out
+            their items. Refund them from PayStation. Paid orders marked failed are listed under Orders.
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <ChartCard title="Stock by product">
             {loading ? (
