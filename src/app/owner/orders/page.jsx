@@ -162,6 +162,16 @@ export default function OwnerOrdersPage() {
                         <Spinner size="sm" color="current" />
                         Dispensing
                       </span>
+                    ) : order.status === "awaiting_cup" ? (
+                      <span className="flex items-center gap-1 rounded-full bg-surface-container px-2.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">
+                        <Hourglass className="h-3 w-3" />
+                        Waiting for cup
+                      </span>
+                    ) : order.status === "payment_pending" ? (
+                      <span className="flex items-center gap-1 rounded-full bg-surface-container px-2.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">
+                        <Hourglass className="h-3 w-3" />
+                        Awaiting payment
+                      </span>
                     ) : order.status === "failed" ? (
                       <span className="flex items-center gap-1 rounded-full bg-error-container px-2.5 py-0.5 font-label-sm text-label-sm text-on-error-container">
                         <TriangleExclamation className="h-3 w-3" />

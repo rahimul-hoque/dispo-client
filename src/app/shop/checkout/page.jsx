@@ -5,15 +5,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import { authClient } from "@/lib/auth-client";
-import { toast, Spinner } from "@heroui/react";
+import { toast, Spinner, Modal, useOverlayState } from "@heroui/react";
 import { useDeviceAvailability } from "@/lib/use-device-availability";
 import { DeviceUnavailableBanner, unavailableLabel } from "@/components/device-unavailable-banner";
-import { CircleCheck, Hourglass, TriangleExclamation, CreditCard, ShieldCheck, Minus, Plus } from "@gravity-ui/icons";
+import { CircleCheck, Hourglass, TriangleExclamation, CreditCard, ShieldCheck, Minus, Plus, Cup } from "@gravity-ui/icons";
 
 const PAYSTATION_MIN_AMOUNT = 10;
 
 const STATUS_CONFIG = {
   payment_pending: { icon: Hourglass, label: "Waiting for payment…", color: "text-warning", spin: true },
+  awaiting_cup: { icon: Cup, label: "Place your cup", color: "text-primary", spin: false },
   pending: { icon: Hourglass, label: "Waiting for the machine…", color: "text-on-surface-variant", spin: true },
   dispensing: { icon: Spinner, label: "Dispensing your order…", color: "text-primary", spin: true },
   completed: { icon: CircleCheck, label: "Order complete!", color: "text-primary", spin: false },
@@ -26,12 +27,111 @@ const FAILURE_MESSAGES = {
   payment_cancelled: "The payment was cancelled. You weren't charged.",
   payment_failed: "The payment didn't go through. You weren't charged.",
   payment_init_failed: "Couldn't start the payment. You weren't charged.",
+  cup_not_confirmed: "The cup wasn't confirmed within 10 minutes, so the order expired.",
 };
+
+// Coffee and juice machines pour into a cup, so after payment the customer
+// places one and confirms; only then does the server start the machine.
+function CupConfirmModal({ order, onConfirmed }) {
+  const modal = useOverlayState();
+  const [isConfirming, setIsConfirming] = useState(false);
+  const waiting = order?.status === "awaiting_cup";
+  const drink = order?.machineType === "juice_machine" ? "juice" : "coffee";
+
+  // Pop up as soon as the order is waiting for the cup.
+  useEffect(() => {
+    if (waiting) modal.open();
+    else modal.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
+
+  const confirm = async () => {
+    setIsConfirming(true);
+    try {
+      const res = await fetch(`/api/proxy/orders/${order._id}/confirm-cup`, { method: "POST" });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.danger("Couldn't start the machine", { description: result.error || "Please try again." });
+        return;
+      }
+      modal.close();
+      toast.success(`Pouring your ${drink}…`, { description: "Keep the cup in place until it's done." });
+      onConfirmed?.();
+    } catch {
+      toast.danger("Couldn't start the machine", { description: "Check your connection and try again." });
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
+  if (!waiting) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => modal.open()}
+        className="mt-6 flex items-center gap-2 rounded-full bg-primary-container px-6 py-3 font-label-lg text-label-lg text-on-primary cursor-pointer hover:opacity-90 transition-opacity shadow-md"
+      >
+        <Cup className="h-5 w-5" />
+        I&apos;ve placed my cup
+      </button>
+
+      <Modal state={modal}>
+        <Modal.Trigger className="hidden" aria-hidden="true" tabIndex={-1} />
+        <Modal.Backdrop>
+          <Modal.Container size="sm" placement="center">
+            <Modal.Dialog>
+              <Modal.Header>
+                <Modal.Icon>
+                  <Cup className="h-5 w-5 text-primary" />
+                </Modal.Icon>
+                <Modal.Heading>Place your cup</Modal.Heading>
+              </Modal.Header>
+              <Modal.Body>
+                <p className="font-body-md text-body-md text-on-surface mb-3">
+                  Payment received. Before the machine pours your {drink}:
+                </p>
+                <ol className="list-decimal pl-5 space-y-1.5 font-body-md text-body-md text-on-surface">
+                  <li>Take a clean, empty cup.</li>
+                  <li>Put it on the tray, right under the {drink} spout.</li>
+                  <li>Keep your hands clear. Pouring starts as soon as you confirm.</li>
+                </ol>
+                <p className="mt-3 font-body-sm text-body-sm text-on-surface-variant">
+                  Confirm within 10 minutes, or the order expires and your payment is refunded.
+                </p>
+              </Modal.Body>
+              <Modal.Footer>
+                <button
+                  type="button"
+                  onClick={() => modal.close()}
+                  disabled={isConfirming}
+                  className="rounded-full px-5 py-2.5 font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Not yet
+                </button>
+                <button
+                  type="button"
+                  onClick={confirm}
+                  disabled={isConfirming}
+                  className="flex items-center gap-2 rounded-full bg-primary-container px-5 py-2.5 font-label-lg text-label-lg text-on-primary transition-opacity hover:opacity-90 cursor-pointer disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {isConfirming && <Spinner size="sm" color="current" />}
+                  {isConfirming ? "Starting…" : `Cup is ready, pour ${drink}`}
+                </button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      </Modal>
+    </>
+  );
+}
 
 function OrderStatusTracker({ orderId }) {
   const router = useRouter();
 
-  const { data: order } = useSWR(
+  const { data: order, mutate } = useSWR(
     orderId ? `/api/proxy/orders/${orderId}` : null,
     fetcher,
     {
@@ -78,9 +178,16 @@ function OrderStatusTracker({ orderId }) {
 
       {status === "pending" && (
         <p className="font-body-sm text-body-sm text-on-surface-variant mt-2 max-w-xs">
-          Payment confirmed! Your items will dispense automatically next.
+          {order?.cupConfirmedAt ? "Starting the machine…" : "Payment confirmed! Your items will dispense automatically next."}
         </p>
       )}
+
+      {status === "awaiting_cup" && (
+        <p className="font-body-sm text-body-sm text-on-surface-variant mt-2 max-w-xs">
+          Put an empty cup under the spout, then confirm to start pouring.
+        </p>
+      )}
+      <CupConfirmModal order={order} onConfirmed={() => mutate()} />
 
       {status === "dispensing" && totalUnits > 0 && (
         <p className="font-body-sm text-body-sm text-on-surface-variant mt-2">
