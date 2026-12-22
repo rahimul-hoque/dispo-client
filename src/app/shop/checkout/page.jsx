@@ -5,11 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import { authClient } from "@/lib/auth-client";
-import { useCart } from "@/lib/cart-context";
 import { toast, Spinner } from "@heroui/react";
 import { useDeviceAvailability } from "@/lib/use-device-availability";
 import { DeviceUnavailableBanner, unavailableLabel } from "@/components/device-unavailable-banner";
-import { CircleCheck, Hourglass, TriangleExclamation, CreditCard, ShieldCheck } from "@gravity-ui/icons";
+import { CircleCheck, Hourglass, TriangleExclamation, CreditCard, ShieldCheck, Minus, Plus } from "@gravity-ui/icons";
 
 const PAYSTATION_MIN_AMOUNT = 10;
 
@@ -22,7 +21,14 @@ const STATUS_CONFIG = {
   cancelled: { icon: TriangleExclamation, label: "Order cancelled", color: "text-error", spin: false },
 };
 
-function OrderStatusTracker({ orderId, deviceId: propDeviceId, onDispenseComplete }) {
+const FAILURE_MESSAGES = {
+  timeout: "The machine didn't respond in time.",
+  payment_cancelled: "The payment was cancelled. You weren't charged.",
+  payment_failed: "The payment didn't go through. You weren't charged.",
+  payment_init_failed: "Couldn't start the payment. You weren't charged.",
+};
+
+function OrderStatusTracker({ orderId }) {
   const router = useRouter();
 
   const { data: order } = useSWR(
@@ -41,22 +47,11 @@ function OrderStatusTracker({ orderId, deviceId: propDeviceId, onDispenseComplet
   const status = order?.status || "pending";
   const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
   const Icon = cfg.icon;
-  const targetDevice = order?.deviceId || propDeviceId;
+  const targetDevice = order?.deviceId;
 
   const items = Array.isArray(order?.items) ? order.items : [];
   const totalUnits = items.reduce((s, i) => s + (i.qty || 0), 0);
   const dispensedUnits = items.reduce((s, i) => s + (i.dispensedQty || 0), 0);
-
-  // Clear cart ONLY when the physical machine confirms dispense completed successfully!
-  const hasClearedCartRef = useRef(false);
-  useEffect(() => {
-    if (status === "completed" && !hasClearedCartRef.current) {
-      hasClearedCartRef.current = true;
-      if (onDispenseComplete) {
-        onDispenseComplete();
-      }
-    }
-  }, [status, onDispenseComplete]);
 
   return (
     <main className="flex min-h-[calc(100vh-73px)] flex-col items-center justify-center px-6 text-center">
@@ -95,9 +90,9 @@ function OrderStatusTracker({ orderId, deviceId: propDeviceId, onDispenseComplet
 
       {(status === "failed" || status === "cancelled") && (
         <p className="font-body-sm text-body-sm text-error mt-2 max-w-xs">
-          {order?.failureReason === "timeout"
-            ? "The machine didn't respond in time. Any stock was restored."
-            : order?.failureReason || "Order could not be fulfilled."}
+          {order?.payment?.refundRequired
+            ? "You were charged but the item wasn't dispensed. Your payment will be refunded."
+            : FAILURE_MESSAGES[order?.failureReason] || "Order could not be fulfilled."}
         </p>
       )}
 
@@ -113,16 +108,10 @@ function OrderStatusTracker({ orderId, deviceId: propDeviceId, onDispenseComplet
       {(status === "failed" || status === "cancelled") && (
         <div className="mt-6 flex flex-col sm:flex-row items-center gap-3">
           <button
-            onClick={() => router.push("/shop/cart")}
+            onClick={() => router.push(targetDevice ? `/shop/browse?device=${targetDevice}` : "/shop")}
             className="w-full sm:w-auto rounded-full bg-primary-container px-6 py-2.5 font-label-lg text-label-lg text-on-primary cursor-pointer hover:opacity-90 transition-opacity"
           >
-            Review Cart & Try Again
-          </button>
-          <button
-            onClick={() => router.push(targetDevice ? `/shop/browse?device=${targetDevice}` : "/shop")}
-            className="w-full sm:w-auto rounded-full bg-surface-container-high px-6 py-2.5 font-label-lg text-label-lg text-on-surface cursor-pointer hover:opacity-90 transition-opacity"
-          >
-            Browse Products
+            Try again
           </button>
         </div>
       )}
@@ -135,8 +124,20 @@ function CheckoutContent() {
   const searchParams = useSearchParams();
   const orderIdParam = searchParams.get("orderId");
   const paymentParam = searchParams.get("payment");
+  const productIdParam = searchParams.get("product");
 
-  const { items, total, deviceId, clearCart } = useCart();
+  // One product per order (there's no cart): ?product=<id> picks it, and
+  // the customer only chooses how many.
+  const { data: productData, isLoading: productLoading } = useSWR(
+    productIdParam && !orderIdParam ? `/api/proxy/products/${productIdParam}` : null,
+    fetcher
+  );
+  const product = productData && !productData.error ? productData : null;
+  const deviceId = product?.deviceId || null;
+  const [qty, setQty] = useState(1);
+  const maxQty = Math.max(1, product?.stock || 1);
+  const total = product ? product.price * qty : 0;
+
   const [isPlacing, setIsPlacing] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("paystation"); // 'paystation' or 'test'
   const [confirmedOrder, setConfirmedOrder] = useState(null);
@@ -145,12 +146,12 @@ function CheckoutContent() {
   const { data: session } = authClient.useSession();
   const canTestCheckout = ["owner", "admin"].includes(session?.user?.role);
 
-  // If payment failed or was cancelled, stay on the checkout screen with the cart preserved!
-  const isPaymentFailure = paymentParam === "failed" || paymentParam === "cancelled" || paymentParam === "refund";
-  const activeOrderId = !isPaymentFailure && (orderIdParam || confirmedOrder?._id);
+  // Back from PayStation (any outcome) or a test order placed: show the
+  // order's live status, including "payment cancelled" / "refund".
+  const activeOrderId = orderIdParam || confirmedOrder?._id;
 
   const { available, code: unavailableCode, message: unavailableMessage } = useDeviceAvailability(
-    items.length > 0 && !activeOrderId ? deviceId : null
+    product && !activeOrderId ? deviceId : null
   );
 
   const handledPaymentRef = useRef(false);
@@ -172,11 +173,11 @@ function CheckoutContent() {
       });
     } else if (paymentParam === "failed") {
       toast.danger("Payment Failed", {
-        description: "Your transaction was not completed. Your items are still in your cart.",
+        description: "Your transaction was not completed. You weren't charged.",
       });
     } else if (paymentParam === "cancelled") {
       toast.warning("Payment Cancelled", {
-        description: "You cancelled the payment. Your items are still in your cart.",
+        description: "You cancelled the payment. You weren't charged.",
       });
     } else if (paymentParam === "pending") {
       toast("Confirming your payment…", {
@@ -186,14 +187,13 @@ function CheckoutContent() {
       toast.success("Payment Received!", {
         description: "Your order is being sent to the machine.",
       });
-      // Cart will be cleared automatically once dispense is verified complete!
     }
   }, [paymentParam, orderIdParam]);
 
   const belowMinimum = paymentMethod === "paystation" && total < PAYSTATION_MIN_AMOUNT;
 
   const placeOrder = async () => {
-    if (!available || belowMinimum) return;
+    if (!product || !available || belowMinimum) return;
     setIsPlacing(true);
     try {
       const res = await fetch("/api/proxy/orders", {
@@ -201,7 +201,7 @@ function CheckoutContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           deviceId,
-          items: items.map((i) => ({ slotNumber: i.slotNumber, qty: i.qty })),
+          items: [{ slotNumber: product.slotNumber, qty }],
           paymentMethod,
         }),
       });
@@ -213,13 +213,11 @@ function CheckoutContent() {
 
       if (result.paymentUrl) {
         // Redirect to the PayStation payment page (bKash / Nagad / Cards)
-        // We deliberately keep the cart intact until dispensing actually succeeds!
         window.location.href = result.paymentUrl;
         return;
       }
 
       // Test checkout flow (immediate tracking)
-      // The cart will be cleared when the hardware confirms dispense!
       setConfirmedOrder(result);
     } catch (error) {
       console.error(error);
@@ -231,20 +229,24 @@ function CheckoutContent() {
 
   if (activeOrderId) {
     return (
-      <OrderStatusTracker
-        orderId={activeOrderId}
-        deviceId={deviceId}
-        onDispenseComplete={clearCart}
-      />
+      <OrderStatusTracker orderId={activeOrderId} />
     );
   }
 
-  if (items.length === 0) {
+  if (productLoading) {
+    return (
+      <div className="flex min-h-[calc(100vh-73px)] items-center justify-center">
+        <Spinner size="lg" color="primary" />
+      </div>
+    );
+  }
+
+  if (!product) {
     return (
       <main className="flex min-h-[calc(100vh-73px)] flex-col items-center justify-center px-6 text-center">
-        <p className="font-body-md text-body-md text-on-surface-variant mb-4">Your cart is empty.</p>
+        <p className="font-body-md text-body-md text-on-surface-variant mb-4">Pick a product to buy.</p>
         <button
-          onClick={() => router.push(deviceId ? `/shop/browse?device=${deviceId}` : "/shop")}
+          onClick={() => router.push("/shop")}
           className="rounded-full bg-primary-container px-6 py-2.5 font-label-lg text-label-lg text-on-primary cursor-pointer hover:opacity-90 transition-opacity"
         >
           Find products
@@ -257,14 +259,35 @@ function CheckoutContent() {
     <main className="mx-auto max-w-md px-6 py-8">
       <h1 className="font-headline-lg text-headline-lg text-on-surface mb-2">Checkout</h1>
       
-      {/* Items Summary */}
+      {/* Product + quantity */}
       <div className="flex flex-col gap-2.5 mb-6 rounded-2xl bg-surface-container-low p-4">
-        {items.map((item) => (
-          <div key={item.slotNumber} className="flex items-center justify-between font-body-md text-body-md text-on-surface">
-            <span>{item.qty} × {item.name}</span>
-            <span className="font-semibold">৳{item.price * item.qty}</span>
+        <div className="flex items-center justify-between gap-3 font-body-md text-body-md text-on-surface">
+          <div className="min-w-0">
+            <p className="font-semibold truncate">{product.name}</p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">৳{product.price} each</p>
           </div>
-        ))}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.max(1, q - 1))}
+              disabled={qty <= 1}
+              aria-label="Decrease quantity"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-on-surface cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <span className="w-6 text-center font-semibold">{qty}</span>
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
+              disabled={qty >= maxQty}
+              aria-label="Increase quantity"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-on-surface cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
 
         <div className="flex items-center justify-between border-t border-surface-container-high pt-3 mt-1">
           <span className="font-headline-sm text-headline-sm text-on-surface">Total</span>
@@ -309,7 +332,7 @@ function CheckoutContent() {
               </p>
               {total < PAYSTATION_MIN_AMOUNT && (
                 <p className="font-body-sm text-body-sm text-error mt-1">
-                  Minimum ৳{PAYSTATION_MIN_AMOUNT} for online payment. Add more items to continue.
+                  Minimum ৳{PAYSTATION_MIN_AMOUNT} for online payment. Increase the quantity to continue.
                 </p>
               )}
             </div>
@@ -351,7 +374,7 @@ function CheckoutContent() {
 
       <button
         onClick={placeOrder}
-        disabled={isPlacing || !available || belowMinimum}
+        disabled={isPlacing || !available || belowMinimum || product.stock < 1}
         className="flex w-full items-center justify-center gap-2 rounded-full bg-primary-container px-5 py-3.5 font-label-lg text-label-lg text-on-primary disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer hover:opacity-90 transition-opacity shadow-md"
       >
         {isPlacing ? (

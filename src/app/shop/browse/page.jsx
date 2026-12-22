@@ -6,9 +6,8 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
-import { Box, Magnifier, ShoppingCart, Server, ArrowLeft } from "@gravity-ui/icons";
+import { Box, Magnifier, Server, ArrowLeft } from "@gravity-ui/icons";
 import { toast } from "@heroui/react";
-import { useCart } from "@/lib/cart-context";
 import { useDeviceAvailability } from "@/lib/use-device-availability";
 import { DeviceUnavailableBanner, unavailableLabel } from "@/components/device-unavailable-banner";
 
@@ -36,8 +35,6 @@ function BrowsePageContent() {
 
   const [query, setQuery] = useState("");
 
-  const { addItem } = useCart();
-
   const productsUrl = deviceId ? `/api/proxy/products?deviceId=${deviceId}` : "/api/proxy/products";
   const { data: productsData, isLoading } = useSWR(productsUrl, fetcher, {
     refreshInterval: 15000, // keep stock counts fresh while browsing
@@ -64,7 +61,8 @@ function BrowsePageContent() {
     );
   }, [products, query]);
 
-  const onAddToCart = (product) => {
+  // One product per order: "Buy" goes straight to checkout for it.
+  const onBuy = (product) => {
     if (!deviceId) {
       toast.danger("Pick a machine first", { description: "Scan a QR code or choose one manually." });
       router.push("/shop");
@@ -74,8 +72,7 @@ function BrowsePageContent() {
       toast.danger(unavailableLabel(unavailableCode), { description: unavailableMessage });
       return;
     }
-    addItem(product, deviceId);
-    toast.success("Added to cart", { description: product.name });
+    router.push(`/shop/checkout?product=${product._id}`);
   };
 
   return (
@@ -187,13 +184,13 @@ function BrowsePageContent() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => onAddToCart(product)}
+                      onClick={() => onBuy(product)}
                       disabled={outOfStock || (!!deviceId && !available)}
-                      aria-label={`Add ${product.name} to cart`}
+                      aria-label={`Buy ${product.name}`}
                       title={deviceId && !available ? unavailableLabel(unavailableCode) : undefined}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-on-primary shadow-[3px_4px_10px_rgba(255,93,0,0.35)] transition-transform hover:scale-105 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:bg-surface-container disabled:text-tertiary"
+                      className="flex h-9 items-center justify-center rounded-full bg-primary-container px-4 font-label-lg text-label-lg text-on-primary shadow-[3px_4px_10px_rgba(255,93,0,0.35)] transition-transform hover:scale-105 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:bg-surface-container disabled:text-tertiary"
                     >
-                      <ShoppingCart className="h-4 w-4" />
+                      Buy
                     </button>
                   </div>
                 </div>

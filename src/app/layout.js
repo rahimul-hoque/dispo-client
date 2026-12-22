@@ -1,6 +1,5 @@
 import { Plus_Jakarta_Sans, Inter } from "next/font/google";
 import { Toast } from "@heroui/react";
-import { CartProvider } from "@/lib/cart-context";
 import { GlobalNavbar } from "@/components/global-navbar";
 import { SplashHider } from "@/components/splash-hider";
 import { PushInit } from "@/components/push-init";
@@ -30,10 +29,8 @@ export default function RootLayout({ children }) {
       className={`${plusJakarta.variable} ${inter.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col font-body-md text-on-surface bg-surface">
-        <CartProvider>
-          <GlobalNavbar />
-          {children}
-        </CartProvider>
+        <GlobalNavbar />
+        {children}
         <Toast.Provider />
         <SplashHider />
         <PushInit />

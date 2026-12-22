@@ -3,9 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Box, ShoppingCart, Bars, Xmark } from "@gravity-ui/icons";
+import { Box, Bars, Xmark } from "@gravity-ui/icons";
 import { authClient } from "@/lib/auth-client";
-import { useCart } from "@/lib/cart-context";
 import { UserMenu } from "@/components/user-menu";
 
 /**
@@ -18,13 +17,12 @@ import { UserMenu } from "@/components/user-menu";
  *
  * Responsive behavior: the Shop/Dashboard tabs sit centered on wider
  * screens (md and up). Below that they collapse into a hamburger menu next
- * to the cart/avatar, since there isn't room for a centered nav row on a
+ * to the avatar, since there isn't room for a centered nav row on a
  * phone-width screen without crowding everything else.
  */
 export function GlobalNavbar() {
   const pathname = usePathname();
   const { data: session } = authClient.useSession();
-  const { count } = useCart();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // No navbar at all on the auth pages themselves — nothing to show yet,
@@ -70,18 +68,6 @@ export function GlobalNavbar() {
       <div className="flex items-center gap-2 sm:gap-3">
         {session?.user && (
           <>
-            <Link
-              href="/shop/cart"
-              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-low shadow-[3px_3px_8px_rgba(184,196,214,0.5),-3px_-3px_8px_rgba(255,255,255,0.9)]"
-            >
-              <ShoppingCart className="h-4 w-4 text-on-surface" />
-              {count > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary-container font-label-sm text-label-sm text-on-primary">
-                  {count}
-                </span>
-              )}
-            </Link>
-
             {/* Hamburger — mobile only, holds the same Shop/Dashboard tabs */}
             <div className="relative md:hidden">
               <button
